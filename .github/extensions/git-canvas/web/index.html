@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Git Canvas</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="app" hidden>
+    <header class="toolbar">
+      <button id="branch" class="btn current" type="button" popovertarget="branches" aria-haspopup="dialog"></button>
+      <span id="sync" class="sync"></span>
+      <select id="scope" class="btn" aria-label="Branches shown in the graph"></select>
+      <div class="search">
+        <input id="search" type="search" placeholder="Search message, author or SHA" aria-label="Search commits" autocomplete="off" spellcheck="false">
+        <output id="matches" for="search"></output>
+      </div>
+    </header>
+    <div id="branches" class="menu" popover role="dialog" aria-label="Switch branch"></div>
+    <div id="marks" class="marks" hidden></div>
+    <main>
+      <section id="graph" class="graph" role="listbox" aria-label="Commits" tabindex="0"></section>
+      <section id="detail" class="detail" aria-label="Details" tabindex="-1"></section>
+    </main>
+    <form id="ask" class="ask" hidden></form>
+  </div>
+  <div id="blank" class="blank" hidden></div>
+  <div id="notices" class="notices" role="status"></div>
+</body>
+</html>

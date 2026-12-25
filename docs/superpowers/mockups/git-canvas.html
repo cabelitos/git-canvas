@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Git Canvas mockup (static, sample data)</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --fb-bg: #ffffff; --fb-bg-muted: #f4f6f8; --fb-fg: #1b2026; --fb-fg-muted: #5a646f; --fb-line: #d8dde3;
+  --fb-accent: #0b62c4; --fb-add: #1a7f37; --fb-del: #c5283d;
+  --mark: #ffe685;
+  --lane-0: #2463c5; --lane-1: #c2470f; --lane-2: #0b7f58; --lane-3: #983bb0;
+  --bg: var(--background-color-default, var(--fb-bg));
+  --bg-muted: var(--background-color-muted, var(--fb-bg-muted));
+  --fg: var(--text-color-default, var(--fb-fg));
+  --fg-muted: var(--text-color-muted, var(--fb-fg-muted));
+  --line: var(--border-color-default, var(--fb-line));
+  --accent: var(--true-color-blue, var(--fb-accent));
+  --add: var(--true-color-green, var(--fb-add));
+  --del: var(--true-color-red, var(--fb-del));
+  --sans: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  --mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fb-bg: #14171b; --fb-bg-muted: #1c2026; --fb-fg: #e4e8ec; --fb-fg-muted: #98a3ae; --fb-line: #2e343c;
+    --fb-accent: #6aaeff; --fb-add: #56c07a; --fb-del: #ff7b85;
+    --mark: #5f4f0c;
+    --lane-0: #6ea8fe; --lane-1: #ff9b61; --lane-2: #4fd19c; --lane-3: #d58bea;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 13px/20px var(--sans); color: var(--fg); background: var(--bg); display: grid; grid-template-rows: auto auto 1fr auto; }
+button, input, select { font: inherit; color: inherit; }
+.btn { height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
+.quiet { border-color: transparent; color: var(--fg-muted); }
+.toolbar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.toolbar input { flex: 1; min-width: 80px; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.branch { font-weight: 600; }
+.sync { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.marks { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.marks b { background: var(--mark); padding: 0 4px; border-radius: 2px; font-weight: 600; }
+.marks span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+main { display: grid; grid-template-rows: minmax(140px, 44%) 1fr; min-height: 0; }
+.graph { overflow: auto; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.row { display: flex; align-items: center; height: 28px; padding: 0 12px 0 8px; gap: 8px; white-space: nowrap; }
+.row svg { flex: none; }
+.row .subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.row .who, .row .when { color: var(--fg-muted); font-size: 12px; }
+.row .when { width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
+.row.selected { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.row.marked .subject mark { background: var(--mark); color: inherit; padding: 1px 3px; border-radius: 2px; }
+.ref { font: 600 11px/18px var(--mono); padding: 0 6px; border-radius: 4px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.ref.head { background: var(--c); color: var(--bg); }
+.detail { overflow: auto; padding: 12px; }
+h1 { font-size: 15px; line-height: 22px; margin: 0 0 4px; text-wrap: balance; }
+.meta { color: var(--fg-muted); display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; }
+.meta code { font: 12px var(--mono); }
+.body { max-width: 72ch; margin: 0 0 12px; }
+.note { margin: 0 0 12px; }
+.note mark { background: var(--mark); color: inherit; padding: 2px 4px; border-radius: 2px; }
+.file { border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; overflow: hidden; }
+.file header { display: flex; gap: 8px; padding: 4px 10px; background: var(--bg-muted); font: 12px/20px var(--mono); }
+.file header b { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.plus { color: var(--add); } .minus { color: var(--del); }
+.diff { font: 12px/19px var(--mono); overflow-x: auto; }
+.diff div { display: grid; grid-template-columns: 40px 16px 1fr; white-space: pre; }
+.diff i { font-style: normal; color: var(--fg-muted); text-align: right; padding-right: 8px; }
+.diff .a { background: color-mix(in srgb, var(--add) 14%, transparent); }
+.diff .d { background: color-mix(in srgb, var(--del) 13%, transparent); }
+.diff .h { color: var(--fg-muted); background: var(--bg-muted); display: block; padding: 0 10px; }
+.diff .picked i { background: var(--accent); color: var(--bg); }
+.ask { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
+.ask .chip { font: 12px/20px var(--mono); padding: 0 6px; border-radius: 4px; background: var(--bg-muted); white-space: nowrap; }
+.ask input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.ask .btn { height: 32px; }
+@media (min-width: 880px) {
+  main { grid-template-rows: none; grid-template-columns: minmax(380px, 46%) 1fr; }
+  .graph { border-bottom: 0; border-right: 1px solid var(--line); }
+  .detail { padding: 16px 20px; }
+}
+</style>
+</head>
+<body>
+<div class="toolbar">
+  <button class="btn branch">main ▾</button><span class="sync">2 ahead</span>
+  <select class="btn"><option>All branches</option></select>
+  <input placeholder="Search message, author or SHA">
+</div>
+<div class="marks"><b>3 marked</b><span>Where the upload retry bug came from</span><button class="btn quiet">Previous</button><button class="btn quiet">Next</button><button class="btn quiet">Clear</button></div>
+<main>
+  <section class="graph" id="graph"></section>
+  <section class="detail">
+    <h1>Retry uploads after a dropped connection</h1>
+    <div class="meta"><span>Mara Lindqvist, 2 days ago</span><code>8c41f0e</code><span>Parent <code>5be2a97</code></span></div>
+    <p class="note"><mark>Copilot: the retry counter is reset inside the loop, so it never gives up.</mark></p>
+    <p class="body">Large files failed on hotel wifi. Uploads now pick up where they left off, up to five times.</p>
+    <div class="file"><header><b>src/upload.js</b><span class="plus">+6</span><span class="minus">-2</span></header>
+      <div class="diff">
+        <div class="h">@@ -41,8 +41,12 @@ export async function upload(file)</div>
+        <div><i>41</i><span> </span><span>  const session = await openSession(file);</span></div>
+        <div class="d"><i>42</i><span>-</span><span>  await send(session, file);</span></div>
+        <div class="a picked"><i>42</i><span>+</span><span>  while (!session.done) {</span></div>
+        <div class="a picked"><i>43</i><span>+</span><span>    let attempts = 0;</span></div>
+        <div class="a picked"><i>44</i><span>+</span><span>    await sendFrom(session, file, session.offset);</span></div>
+        <div class="a"><i>45</i><span>+</span><span>  }</span></div>
+        <div><i>46</i><span> </span><span>  return session.url;</span></div>
+      </div></div>
+    <div class="file"><header><b>test/upload.test.js</b><span class="plus">+31</span><span class="minus">-0</span></header></div>
+  </section>
+</main>
+<form class="ask"><span class="chip">src/upload.js:42-44</span><input placeholder="Ask Copilot about these lines"><button class="btn primary" type="button">Ask</button></form>
+<script>
+// Each row lists the lanes drawn through it: [fromLane, toLane, half, color].
+const W = 14, H = 28, x = (l) => 10 + l * W;
+const seg = ([a, b, half, c]) => {
+  const y1 = half === "t" ? 0 : H / 2, y2 = half === "t" ? H / 2 : H, m = (y1 + y2) / 2;
+  return `<path d="M${x(a)} ${y1}C${x(a)} ${m} ${x(b)} ${m} ${x(b)} ${y2}" fill="none" stroke="var(--lane-${c})" stroke-width="2"/>`;
+};
+const rows = [
+  { lane: 0, c: 0, work: 1, s: "3 uncommitted changes", segs: [[0,0,"b",0]] },
+  { lane: 0, c: 0, head: 1, refs: [["main",0,1]], s: "Merge branch 'resume-uploads'", who: "GI", when: "2h", segs: [[0,0,"t",0],[0,0,"b",0],[0,1,"b",1]] },
+  { lane: 1, c: 1, refs: [["resume-uploads",1]], s: "Show progress while an upload resumes", who: "ML", when: "1d", marked: 1, segs: [[0,0,"t",0],[1,1,"t",1],[0,0,"b",0],[1,1,"b",1]] },
+  { lane: 1, c: 1, s: "Retry uploads after a dropped connection", who: "ML", when: "2d", marked: 1, selected: 1, segs: [[0,0,"t",0],[1,1,"t",1],[0,0,"b",0],[1,1,"b",1]] },
+  { lane: 0, c: 0, s: "Tighten the empty state copy", who: "GI", when: "2d", segs: [[0,0,"t",0],[1,1,"t",1],[0,0,"b",0],[1,1,"b",1]] },
+  { lane: 2, c: 2, refs: [["origin/tags-page",2]], s: "Draft the tags page", who: "JO", when: "3d", segs: [[0,0,"t",0],[1,1,"t",1],[0,0,"b",0],[1,1,"b",1],[2,2,"b",2]] },
+  { lane: 0, c: 0, refs: [["v1.4.0",3]], s: "Release 1.4.0", who: "GI", when: "5d", segs: [[0,0,"t",0],[1,0,"t",1],[2,0,"t",2],[0,0,"b",0]] },
+  { lane: 0, c: 0, s: "Split upload sessions from the client", who: "ML", when: "6d", marked: 1, segs: [[0,0,"t",0],[0,0,"b",0]] },
+  { lane: 0, c: 0, s: "Cache thumbnails on disk", who: "JO", when: "8d", segs: [[0,0,"t",0],[0,0,"b",0]] },
+];
+graph.innerHTML = rows.map((r) => {
+  const lanes = Math.max(r.lane, ...r.segs.flatMap(([a, b]) => [a, b])) + 1;
+  const node = r.work
+    ? `<circle cx="${x(0)}" cy="14" r="4.5" fill="var(--bg)" stroke="var(--fg-muted)" stroke-width="1.5" stroke-dasharray="2.5 2"/>`
+    : `<circle cx="${x(r.lane)}" cy="14" r="${r.head ? 5.5 : 4.5}" fill="${r.head ? "var(--bg)" : `var(--lane-${r.c})`}" stroke="${r.head ? `var(--lane-${r.c})` : "var(--bg)"}" stroke-width="${r.head ? 3 : 1.5}"/>`;
+  return `<div class="row ${r.selected ? "selected" : ""} ${r.marked ? "marked" : ""}"><svg width="${20 + (lanes - 1) * W}" height="${H}">${r.segs.map(seg).join("")}${node}</svg>${(r.refs || []).map(([n, c, h]) => `<span class="ref ${h ? "head" : ""}" style="--c:var(--lane-${c})">${n}</span>`).join("")}<span class="subject">${r.marked ? `<mark>${r.s}</mark>` : r.s}</span><span class="who">${r.who || ""}</span><span class="when">${r.when || ""}</span></div>`;
+}).join("");
+</script>
+</body>
+</html>

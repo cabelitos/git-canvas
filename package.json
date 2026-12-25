@@ -1,0 +1,14 @@
+{
+  "name": "git-canvas",
+  "version": "0.1.0",
+  "description": "A git history and changes canvas for the GitHub Copilot app",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.10"
+  },
+  "scripts": {
+    "start": "node .github/extensions/git-canvas/serve.mjs",
+    "test": "node --test test/*.test.js"
+  }
+}
