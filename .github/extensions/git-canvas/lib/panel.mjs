@@ -46,8 +46,8 @@ export class Panel extends EventEmitter {
   async state() {
     const base = { canAsk: Boolean(this.#ask), view: this.view };
     if (!this.repo) return { ...base, repo: null, error: this.#error };
-    const [refs, status] = await Promise.all([this.repo.refs(), this.repo.status()]);
-    return { ...base, repo: { name: this.repo.name, root: this.repo.root }, error: null, refs, status };
+    const [refs, status, hasRemote] = await Promise.all([this.repo.refs(), this.repo.status(), this.repo.hasRemote()]);
+    return { ...base, repo: { name: this.repo.name, root: this.repo.root }, error: null, refs, status, hasRemote };
   }
 
   setView(patch, source) {

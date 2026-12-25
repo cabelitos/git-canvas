@@ -146,6 +146,20 @@ test("watching announces outside changes and stops when nobody is looking", asyn
   assert.equal(changes, 1);
 });
 
+test("adding a remote is announced, so the page can offer to fetch", async (t) => {
+  const { root, git, commit } = tempRepo(t);
+  commit("one");
+  const panel = new Panel({ interval: 60_000 });
+  t.after(() => panel.close());
+  await panel.openPath(root);
+  await panel.check();
+  let changes = 0;
+  panel.on("repo", () => changes++);
+  git("remote", "add", "origin", root);
+  await panel.check();
+  assert.equal(changes, 1);
+});
+
 test("a closed panel stops checking the repository, even if a page disconnects later", async (t) => {
   const { root, commit } = tempRepo(t);
   commit("one");

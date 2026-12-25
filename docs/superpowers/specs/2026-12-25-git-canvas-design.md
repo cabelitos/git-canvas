@@ -2,6 +2,8 @@
 
 Status: built without review. The owner was asleep and asked for the work to go ahead, so every choice below is the builder's call unless it is listed under "What the owner said".
 
+Extended by [Select files, amend, fetch and colored code](2026-12-25-select-fetch-color-design.md), which replaces this document on staging, fetching, coloring and dependencies.
+
 Mockup: [`../mockups/git-canvas.html`](../mockups/git-canvas.html) (static, sample data)
 
 ## What the owner said

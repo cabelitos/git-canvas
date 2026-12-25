@@ -15,6 +15,12 @@
   --add: var(--true-color-green, #1a7f37);
   --del: var(--true-color-red, #c5283d);
   --mark: #ffe685;
+  --code-comment: #57606a;
+  --code-keyword: #8a1f8f;
+  --code-string: #0a4a7d;
+  --code-number: #8a4100;
+  --code-title: #5a35b0;
+  --code-attr: #00606b;
   --lane-0: #2463c5;
   --lane-1: #c2470f;
   --lane-2: #0b7f58;
@@ -37,6 +43,12 @@
   --add: var(--true-color-green, #56c07a);
   --del: var(--true-color-red, #ff7b85);
   --mark: #5f4f0c;
+  --code-comment: #a3adb8;
+  --code-keyword: #f0a6ee;
+  --code-string: #9ecbff;
+  --code-number: #f5b26b;
+  --code-title: #c3b1ff;
+  --code-attr: #7fd6dd;
   --lane-0: #6ea8fe;
   --lane-1: #ff9b61;
   --lane-2: #4fd19c;
@@ -86,6 +98,8 @@ input[type="checkbox"] { height: auto; margin: 0; accent-color: var(--accent); }
 .toolbar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .current { font-weight: 600; flex: 0 1 auto; max-width: 180px; min-width: 60px; overflow: hidden; text-overflow: ellipsis; }
 .current::after { content: ""; display: inline-block; margin: 0 0 2px 6px; border: 4px solid transparent; border-top-color: currentColor; border-bottom: 0; }
+.fetch { min-width: 78px; }
+.fetch[aria-disabled="true"] { color: var(--fg-muted); cursor: default; }
 .sync { color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sync:empty { display: none; }
 #scope { flex: 0 1 auto; min-width: 72px; max-width: 170px; }
@@ -152,8 +166,20 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 1px
 .actions label { display: flex; gap: 6px; align-items: center; }
 .section { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; min-height: 24px; }
 .section h2 { flex: 1; }
-.commit-box { display: grid; gap: 8px; justify-items: start; }
-.commit-box textarea { width: 100%; height: 64px; padding: 6px 8px; resize: vertical; }
+.section.top { margin-top: 0; }
+.section h1 { flex: 1; margin: 0; }
+.section label { display: flex; gap: 8px; align-items: center; padding-right: 10px; white-space: nowrap; }
+/* Stays in view below the files. The margins cover the padding of .detail, so files do not show around it. */
+.commit-box {
+  --edge: 12px;
+  position: sticky; bottom: calc(-1 * var(--edge)); z-index: 1; margin: 12px calc(-1 * var(--edge)) calc(-1 * var(--edge));
+  padding: var(--edge); display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  background: var(--bg); border-top: 1px solid var(--line);
+}
+.commit-box textarea { width: 100%; height: auto; min-height: 48px; max-height: 160px; field-sizing: content; padding: 4px 8px; resize: vertical; }
+.commit-box label { display: flex; gap: 8px; align-items: center; }
+.commit-box p { width: 100%; margin: 0; }
+.commit-box .btn { margin-left: auto; }
 .muted { color: var(--fg-muted); }
 .plus { color: var(--add); }
 .minus { color: var(--del); }
@@ -164,6 +190,8 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 1px
   flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; min-height: 30px; padding: 0 6px 0 10px;
   border: 0; background: none; text-align: left; font: 12px/20px var(--mono);
 }
+.file header input { flex: none; margin-left: 10px; }
+.file h3 { margin: 0; padding: 6px 10px; border-top: 1px solid var(--line); font-size: 12px; line-height: 18px; }
 .toggle:focus-visible { outline-offset: -2px; border-radius: 6px; }
 .toggle .kind { flex: none; width: 1ch; font-weight: 600; color: var(--fg-muted); }
 .toggle .kind.A { color: var(--add); }
@@ -189,6 +217,12 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 1px
 .line.add { background: color-mix(in srgb, var(--add) 13%, var(--bg)); }
 .line.del { background: color-mix(in srgb, var(--del) 12%, var(--bg)); }
 .line.meta { color: var(--fg-muted); display: flex; margin: 0; }
+.code-comment { color: var(--code-comment); }
+.code-keyword { color: var(--code-keyword); }
+.code-string { color: var(--code-string); }
+.code-number { color: var(--code-number); }
+.code-title { color: var(--code-title); }
+.code-attr { color: var(--code-attr); }
 .line.picked button { background: var(--accent); color: var(--bg); }
 
 /* Ask */
@@ -200,7 +234,8 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 1px
 .blank { height: 100%; display: grid; place-content: center; padding: 24px; max-width: 60ch; margin: auto; }
 .blank code { overflow-wrap: anywhere; }
 
-.notices { position: fixed; right: 12px; bottom: 60px; display: grid; gap: 8px; width: min(420px, calc(100vw - 24px)); pointer-events: none; }
+/* Over the graph, so a notice never covers the commit button. */
+.notices { position: fixed; z-index: 2; left: 12px; top: 52px; display: grid; gap: 8px; width: min(420px, calc(100vw - 24px)); pointer-events: none; }
 .notice {
   pointer-events: auto; display: flex; align-items: flex-start; gap: 8px; padding: 8px 4px 8px 12px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--bg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
@@ -212,6 +247,8 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 1px
   main { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(380px, 46%) minmax(0, 1fr); }
   .graph { border-bottom: 0; border-right: 1px solid var(--line); }
   .detail { padding: 16px 20px; }
+  .notices { top: auto; bottom: 60px; }
+  .commit-box { --edge: 20px; padding-block: 12px; bottom: -16px; margin-bottom: -16px; }
 }
 @media (max-width: 440px) {
   #scope { display: none; }

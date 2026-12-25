@@ -2,10 +2,13 @@
 
 A panel for the GitHub Copilot app that shows your repository's history and uncommitted changes, and that Copilot can point at things in.
 
-![A commit graph with three commits highlighted by Copilot, above the diff of the selected commit](docs/screenshot.png)
+![A commit graph with three commits highlighted by Copilot, next to a list of changed files with checkboxes, a colored diff and a commit message](docs/screenshot.png)
 
-- **See** the commit graph with branches, tags and uncommitted work, and read any diff. It updates as files and branches change.
-- **Change** with stage, unstage, commit, switch branch and create branch.
+- **See** the commit graph with branches, tags and uncommitted work, and read any diff in color. It updates as files and branches change.
+- **Commit** the files you tick. A tick stages the file in git, so Copilot and your terminal see the same selection. A dash means the file changed again after you ticked it, and the newer edits stay out until you click it.
+- **Amend** the last commit to add the ticked files, change its message, or both. The panel says so if that commit is already on a remote.
+- **Fetch** to see what is new on the remote. This runs plain `git fetch` and leaves your files and branches alone.
+- **Switch** branch, or create one at any commit.
 - **Ask** about what you have selected. Click a line number, then Shift-click another to pick a range.
 - **Be shown.** Copilot can open a commit, run a search, or highlight several commits with a note on each.
 
@@ -51,4 +54,6 @@ npm start -- /path/to/a/repository   # opens the panel in a browser, without Cop
 
 If your machine rejects commits that lack a certain trailer, set `TEST_COMMIT_TRAILER` to that line before running the tests.
 
-The design and its reasoning are in [the spec](docs/superpowers/specs/2026-12-25-git-canvas-design.md).
+Code is colored by [highlight.js](https://highlightjs.org) 11.13.0, which is included in `lib/vendor`. To update it, replace `highlight.mjs` with `es/highlight.min.js` from the `@highlightjs/cdn-assets` package, and `highlight.LICENSE` with its license.
+
+The design and its reasoning are in [the spec](docs/superpowers/specs/2026-12-25-git-canvas-design.md) and [its extension](docs/superpowers/specs/2026-12-25-select-fetch-color-design.md).

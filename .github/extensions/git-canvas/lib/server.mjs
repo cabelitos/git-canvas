@@ -26,6 +26,7 @@ const READS = {
   log: ({ repo }, query) =>
     repo.log({ scope: query.get("scope") ?? "all", skip: count(query, "skip", 0), limit: count(query, "limit", 300) }),
   commit: ({ repo }, query) => repo.commit(query.get("sha")),
+  "last-commit": ({ repo }) => repo.lastCommit(),
   search: ({ repo }, query) => repo.search({ query: query.get("q") ?? "", scope: query.get("scope") ?? "all" }),
   diff: ({ repo }, query) =>
     repo.diff({
@@ -39,7 +40,8 @@ const READS = {
 const WRITES = {
   stage: ({ repo }, { paths }) => repo.stage(pathList(paths)),
   unstage: ({ repo }, { paths }) => repo.unstage(pathList(paths)),
-  commit: ({ repo }, { message, staged }) => repo.commitStaged({ message, staged }),
+  commit: ({ repo }, { message, staged, amend }) => repo.commitStaged({ message, staged, amend: amend === true }),
+  fetch: ({ repo }) => repo.fetch(),
   switch: ({ repo }, { branch }) => repo.switchBranch(branch),
   branch: ({ repo }, { name, at, checkout }) => repo.createBranch({ name, at, checkout: checkout === true }),
 };

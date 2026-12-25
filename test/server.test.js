@@ -89,6 +89,11 @@ test("reads and writes go through to the repository", async (t) => {
   const { staged } = (await read("api/state")).status;
   assert.equal((await send("api/commit", { message: message("two") })).status, 422);
   assert.equal((await send("api/commit", { message: message("two"), staged })).status, 200);
+  const last = await read("api/last-commit");
+  assert.equal(last.message, message("two"));
+  const now = (await read("api/state")).status.staged;
+  assert.equal((await send("api/commit", { message: message("2"), staged: now, amend: true })).status, 200);
+  assert.equal(git("log", "--format=%s"), "2\none");
   assert.equal((await send("api/branch", { name: "side", at: commits[0].sha })).status, 200);
   assert.equal((await send("api/switch", { branch: "side" })).status, 200);
   assert.equal(git("branch", "--show-current"), "side");
@@ -96,6 +101,18 @@ test("reads and writes go through to the repository", async (t) => {
   const refused = await send("api/switch", { branch: "nope" });
   assert.equal(refused.status, 422);
   assert.deepEqual(await refused.json(), { error: { code: "unknown_revision", message: "Unknown branch: nope" } });
+});
+
+test("fetch is offered when there is a remote, and runs from the page", async (t) => {
+  const { send, read, git } = await start(t);
+  assert.equal((await read("api/state")).hasRemote, false);
+  const upstream = tempRepo(t);
+  upstream.commit("theirs");
+  git("remote", "add", "origin", upstream.root);
+  assert.equal((await read("api/state")).hasRemote, true);
+  const response = await send("api/fetch", {});
+  assert.deepEqual([response.status, await response.json()], [200, { changed: true }]);
+  assert.ok((await read("api/state")).refs.some((ref) => ref.name === "origin/main"));
 });
 
 test("connected pages hear about outside changes, their own writes and the agent", async (t) => {

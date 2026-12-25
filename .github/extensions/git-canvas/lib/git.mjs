@@ -2,18 +2,19 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, readlink } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { colorLines, hasColors } from "./color.mjs";
 import { LOG_FORMAT, REF_FORMAT, parseChanges, parseDiff, parseLog, parseRefs, parseStatus } from "./parse.mjs";
 
 const READ_TIMEOUT = 30_000;
 const WRITE_TIMEOUT = 10 * 60_000; // Commit hooks can run a whole test suite.
 const MAX_OUTPUT = 64 * 1024 * 1024;
 const MAX_PATCH = 4 * 1024 * 1024;
+const WHOLE_FILE = 1_000_000; // Lines of context, more than any file that gets colored has.
 const MAX_WATCHED_FILES = 500;
 const HOOK_GRACE = 250;
 
 const DIFF_OPTIONS = ["--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", "-M"];
 const LIST_OPTIONS = ["--raw", "--numstat", "-z", "--no-abbrev", ...DIFF_OPTIONS];
-const PATCH_OPTIONS = ["-U3", ...DIFF_OPTIONS];
 const FROM_STDIN = ["--pathspec-from-file=-", "--pathspec-file-nul"];
 const SWITCH = ["switch", "-q", "--no-overwrite-ignore"]; // By default git replaces ignored files such as .env.
 
@@ -118,6 +119,21 @@ class Repo {
     };
   }
 
+  /**
+   * What someone needs to know before replacing the last commit: its whole message, and a remote
+   * branch that already has it, if there is one. Returns null before the first commit.
+   */
+  async lastCommit() {
+    const sha = await this.resolve("HEAD").catch(() => null);
+    if (!sha) return null;
+    const [message, remotes] = await Promise.all([
+      this.#read(["log", "-1", "--no-show-signature", "--format=%B", sha, "--"]),
+      this.#read(["for-each-ref", "--contains", sha, "--format=%(symref)%1f%(refname:lstrip=2)", "refs/remotes"]),
+    ]);
+    const names = remotes.text.split("\n").filter((line) => line.startsWith("\x1f")); // Others are aliases such as origin/HEAD.
+    return { sha, message: message.text.trimEnd(), remote: names[0]?.slice(1) ?? null };
+  }
+
   /** `staged` identifies exactly what a commit would contain now. Pass it to `commitStaged`. */
   async status() {
     const [raw, stagedList, unstagedList] = await Promise.all([
@@ -138,10 +154,11 @@ class Repo {
   /** Reads one file's patch, from a commit (`sha`) or from the working tree (`area`). */
   async diff({ sha, area, path, oldPath }) {
     const paths = oldPath ? [oldPath, path] : [path];
-    let args;
+    let start = ["diff"];
+    let end;
     if (sha) {
       const commit = await this.resolve(sha);
-      args = ["diff", ...PATCH_OPTIONS, await this.#base(commit), commit, "--", ...paths];
+      end = [await this.#base(commit), commit, "--", ...paths];
     } else if (area === "untracked") {
       await this.#requireUntracked(path);
       if (path.endsWith("/")) return note("This folder is a separate git repository.");
@@ -149,13 +166,15 @@ class Repo {
         const target = await readlink(join(this.root, path));
         return parseDiff(`@@ -0,0 +1 @@ link to\n+${target.replaceAll("\n", " ")}\n`);
       }
-      args = ["diff", "--no-index", ...PATCH_OPTIONS, "--", "/dev/null", `./${path}`];
+      start = ["diff", "--no-index"];
+      end = ["--", "/dev/null", `./${path}`];
     } else {
-      args = ["diff", ...PATCH_OPTIONS, ...(area === "staged" ? ["--cached"] : []), "--", ...paths];
+      end = [...(area === "staged" ? ["--cached"] : []), "--", ...paths];
     }
-    const { text, truncated } = await this.#read(args, {
+    const patch = (context) => this.#read([...start, `-U${context}`, ...DIFF_OPTIONS, ...end], {
       maxBytes: MAX_PATCH, truncate: true, okCodes: area === "untracked" ? [0, 1] : [0],
     });
+    const { text, truncated } = await patch(3);
     const diff = parseDiff(text);
     diff.truncated ||= truncated;
     if (area === "conflicted" && !diff.hunks.length) {
@@ -163,6 +182,7 @@ class Repo {
       const reason = CONFLICTS[files.find((file) => file.path === path)?.conflict];
       if (reason) return note(`${reason} Marking it resolved keeps whatever is on disk now, or removes it if nothing is.`);
     }
+    if (area !== "conflicted" && diff.hunks.length && hasColors(path)) addColors(diff, path, await patch(WHOLE_FILE));
     return diff;
   }
 
@@ -194,8 +214,11 @@ class Repo {
     });
   }
 
-  /** Commits only if the staged files and the branch are still the ones `status` described. */
-  commitStaged({ message, staged }) {
+  /**
+   * Commits only if the staged files and the last commit are still the ones `status` described.
+   * `amend` replaces the last commit, and also works with nothing staged.
+   */
+  commitStaged({ message, staged, amend = false }) {
     return this.#write(async () => {
       if (typeof message !== "string" || !message.trim()) {
         throw new GitError("empty_message", "Write a commit message first");
@@ -203,9 +226,26 @@ class Repo {
       if ((await this.status()).staged !== staged) {
         throw new GitError("changed", "The staged files or the branch changed since you last saw them. Check them and commit again.");
       }
-      await this.#change(["commit", "-q", "-F", "-"], message);
+      await this.#change(["commit", "-q", ...(amend ? ["--amend"] : []), "-F", "-"], message);
       return { sha: await this.resolve("HEAD") };
     });
+  }
+
+  /**
+   * Runs the person's own `git fetch` and reports whether it brought anything new.
+   * It does not touch the index or any file, so it does not hold up other changes.
+   */
+  async fetch() {
+    const refs = async () => (await this.#read([
+      "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes", "refs/tags",
+    ])).text;
+    const before = await refs();
+    await this.#change(["fetch", "-q"]);
+    return { changed: (await refs()) !== before };
+  }
+
+  async hasRemote() {
+    return (await this.#read(["remote"])).text !== "";
   }
 
   switchBranch(name) {
@@ -224,13 +264,14 @@ class Repo {
     });
   }
 
-  /** A value that changes whenever refs, the index or a changed file changes, and differs between folders. */
+  /** A value that changes whenever refs, remotes, the index or a changed file changes, and differs between folders. */
   async fingerprint() {
-    const [refs, status] = await Promise.all([
+    const [remotes, refs, status] = await Promise.all([
+      this.#read(["remote"]),
       this.#read(["for-each-ref", "--format=%(refname) %(objectname)"]),
       this.#rawStatus(),
     ]);
-    const hash = createHash("sha256").update(this.root).update(refs.text).update(status);
+    const hash = createHash("sha256").update(this.root).update(remotes.text).update(refs.text).update(status);
     const files = parseStatus(status).files.filter((file) => file.area !== "staged").slice(0, MAX_WATCHED_FILES);
     const stats = await Promise.all(files.map((file) => lstat(join(this.root, file.path)).catch(() => null)));
     for (const stat of stats) hash.update(stat ? `${stat.mtimeMs}:${stat.size};` : "missing;");
@@ -304,6 +345,28 @@ class Repo {
     const result = this.#writes.then(task);
     this.#writes = result.catch(() => {});
     return result;
+  }
+}
+
+/**
+ * Adds `parts` to the lines of a diff, read from the same diff with the whole file around it.
+ * The lines alone are not enough, because they can start inside a long comment or string.
+ */
+function addColors(diff, path, { text, truncated }) {
+  if (truncated) return;
+  const linesOf = ({ hunks }) => hunks.flatMap((hunk) => hunk.lines);
+  const whole = linesOf(parseDiff(text, { maxLines: Infinity }));
+  for (const side of ["new", "old"]) {
+    const shown = linesOf(diff).filter((line) => (side === "new" ? line.new : line.kind === "del"));
+    const file = whole.filter((line) => line[side]);
+    const colored = shown.length ? colorLines(file.map((line) => line.text), path) : null;
+    if (!colored) continue;
+    for (const line of shown) {
+      const index = line[side] - 1;
+      // The file can change between the two reads. A line that no longer matches stays plain.
+      const matches = file[index]?.text === line.text;
+      if (matches && colored[index].some(([group]) => group)) line.parts = colored[index];
+    }
   }
 }
 

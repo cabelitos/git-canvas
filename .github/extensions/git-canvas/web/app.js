@@ -1,4 +1,5 @@
 import { client, get, post } from "./api.js";
+import { keepSelection } from "./changes.js";
 import { DetailView } from "./detail-view.js";
 import { byId, h } from "./dom.js";
 import { plural, shortSha } from "./format.js";
@@ -23,6 +24,7 @@ let loadingMore = null;
 let refreshing = null;
 let refreshAgain = false;
 let detailTimer = 0;
+let fetching = false;
 
 const graph = new GraphView(byId("graph"), {
   onSelect: (sha) => select(sha === WORKTREE ? { type: "changes" } : { type: "commit", sha }),
@@ -58,6 +60,10 @@ async function load() {
   if ((first || !connected) && viewChanges === changesBefore) view = next.view;
   connected = true;
   state = next;
+  if (next.repo && viewChanges === changesBefore) {
+    const selection = keepSelection(view.selection, next.status.files);
+    if (selection !== view.selection) setView({ selection });
+  }
   byId("app").hidden = !next.repo;
   byId("blank").hidden = Boolean(next.repo);
   if (!next.repo) {
@@ -203,16 +209,33 @@ function showDetail({ reveal = false } = {}) {
 
 // Changes to the repository. The server announces them, which reloads the page.
 
+/** Makes a change and shows its effect. Returns the server's answer, or null if it was refused. */
 async function write(name, body) {
+  let result = null;
   try {
-    await post(name, body);
-    await refresh();
-    return true;
+    result = await post(name, body);
   } catch (error) {
     notify(error.message, "error");
-    await refresh();
-    return false;
   }
+  await refresh();
+  return result;
+}
+
+byId("fetch").addEventListener("click", async () => {
+  if (fetching) return;
+  fetching = true;
+  renderFetch();
+  const result = await write("fetch", {});
+  fetching = false;
+  renderFetch();
+  if (result) notify(describeFetch(result.changed));
+});
+
+function describeFetch(changed) {
+  const { name, upstream, behind } = state?.status.branch ?? {};
+  if (!changed) return "Nothing new to fetch.";
+  if (behind) return `Fetched. ${name} is ${plural(behind, "commit")} behind ${upstream}.`;
+  return "Fetched updates to other branches or tags.";
 }
 
 // Drawing
@@ -231,6 +254,8 @@ function renderToolbar() {
   byId("sync").textContent = [branch.ahead && `${branch.ahead} ahead`, branch.behind && `${branch.behind} behind`].filter(Boolean).join(", ");
   byId("sync").title = branch.upstream ? `Compared with ${branch.upstream}, as last fetched` : "";
 
+  renderFetch();
+
   const option = (value, label) => h("option", { value }, label);
   const group = (label, kind) => {
     const refs = state.refs.filter((ref) => ref.kind === kind);
@@ -241,6 +266,13 @@ function renderToolbar() {
     ...[option("all", "All branches"), branch.oid && option("HEAD", "Current branch"), group("Branches", "branch"), group("Remote branches", "remote")].filter(Boolean));
   scope.value = view.scope;
   renderBranches();
+}
+
+function renderFetch() {
+  const button = byId("fetch");
+  button.hidden = !state?.hasRemote;
+  button.textContent = fetching ? "Fetching…" : "Fetch";
+  button.setAttribute("aria-disabled", String(fetching)); // Still focusable, unlike a disabled button.
 }
 
 function renderBranches() {

@@ -233,6 +233,45 @@ test("conflicts say what happened, and staging resolves them", async (t) => {
   assert.deepEqual(areas(await repo.status()), ["staged M both.txt"]);
 });
 
+const lineOf = (diff, start) => diff.hunks.flatMap((hunk) => hunk.lines).find((line) => line.text.startsWith(start));
+
+test("lines are colored as part of the whole file, on both sides of a change", async (t) => {
+  const { root, git, write, commit } = tempRepo(t);
+  const comment = (end) => `/*\n${"filler\n".repeat(20)}inside ${end}\n*/\nlet x = 1;\n`;
+  const first = commit("one", { "a.js": comment("old"), "gone.js": "let y;\n" });
+  write("a.js", comment("new"));
+  rmSync(join(root, "gone.js"));
+  write("fresh.js", "let z;\n");
+  const repo = await openRepo(root);
+  const isComment = (line) => line.parts.every(([group]) => group === "comment");
+
+  const unstaged = await repo.diff({ area: "unstaged", path: "a.js" });
+  assert.ok(isComment(lineOf(unstaged, "inside old")) && isComment(lineOf(unstaged, "inside new")));
+  assert.equal(lineOf(await repo.diff({ area: "untracked", path: "fresh.js" }), "let").parts[0][0], "keyword");
+  assert.equal(lineOf(await repo.diff({ area: "unstaged", path: "gone.js" }), "let").parts[0][0], "keyword");
+  git("add", "-A");
+  assert.ok(isComment(lineOf(await repo.diff({ area: "staged", path: "a.js" }), "inside new")));
+  assert.equal(lineOf(await repo.diff({ sha: first, path: "a.js" }), "let").parts[0][0], "keyword");
+});
+
+test("coloring leaves Windows line endings alone and skips conflicts", async (t) => {
+  const { root, git, write, commit } = tempRepo(t);
+  commit("one", { "a.js": "let a;\r\nlet b;\r\n", "both.js": "let a;\n" });
+  write("a.js", "let a;\r\nlet c;\r\n");
+  const repo = await openRepo(root);
+  const line = lineOf(await repo.diff({ area: "unstaged", path: "a.js" }), "let c");
+  assert.equal(line.text, "let c;\r");
+  assert.equal(line.parts.map(([, piece]) => piece).join(""), line.text);
+
+  git("restore", "a.js");
+  git("switch", "-q", "-c", "side");
+  commit("side", { "both.js": "let side;\n" });
+  git("switch", "-q", "main");
+  commit("main", { "both.js": "let main;\n" });
+  assert.throws(() => git("merge", "side"));
+  assert.equal(lineOf(await repo.diff({ area: "conflicted", path: "both.js" }), "let main").parts, undefined);
+});
+
 test("paths git does not report as changed are refused", async (t) => {
   const { root, commit } = tempRepo(t);
   commit("one", { "a.txt": "a\n" });
@@ -348,6 +387,100 @@ test("switching to a remote branch creates a local one that tracks it", async (t
   await repo.switchBranch("origin/feature");
   const { branch } = await repo.status();
   assert.deepEqual([branch.name, branch.upstream], ["feature", "origin/feature"]);
+});
+
+test("amending replaces the last commit with its staged additions and new message", async (t) => {
+  const { root, git, write, commit } = tempRepo(t);
+  const first = commit("one", { "a.txt": "a\n" });
+  commit("two", { "b.txt": "b\n" });
+  git("commit", "-q", "--amend", "--no-edit", "--author=Someone Else <else@example.com>");
+  write("c.txt", "c\n");
+  write("d.txt", "left out\n");
+  const repo = await openRepo(root);
+  await repo.stage(["c.txt"]);
+  const { staged } = await repo.status();
+  const { sha } = await repo.commitStaged({ message: message("two, with c"), staged, amend: true });
+  assert.equal(git("rev-parse", "HEAD"), sha);
+  assert.equal(git("rev-parse", "HEAD^"), first);
+  assert.equal(git("log", "-1", "--format=%an: %s"), "Someone Else: two, with c");
+  assert.equal(git("show", "--format=", "--name-only", "HEAD"), "b.txt\nc.txt");
+  assert.deepEqual(areas(await repo.status()), ["untracked A d.txt"]);
+});
+
+test("amending can change only the message, and is refused if the last commit is not the one shown", async (t) => {
+  const { root, git, commit } = tempRepo(t);
+  commit("one", { "a.txt": "a\n" });
+  const repo = await openRepo(root);
+  const { staged } = await repo.status();
+  await repo.commitStaged({ message: message("better"), staged, amend: true });
+  assert.equal(git("log", "--format=%s"), "better");
+  await assert.rejects(repo.commitStaged({ message: message("again"), staged, amend: true }), { code: "changed" });
+  assert.equal(git("log", "--format=%s"), "better");
+});
+
+test("the last commit comes with its exact message and the remote branch that has it", async (t) => {
+  const { root, git, commit, upstream } = trackingRepo(t);
+  const repo = await openRepo(root);
+  assert.deepEqual(await repo.lastCommit(), {
+    sha: upstream.git("rev-parse", "HEAD"), message: message("one"), remote: "origin/main",
+  });
+  const text = "two lines\nof subject\n\n- body\n\n# not a comment";
+  commit(text, { "b.txt": "b\n" });
+  git("remote", "set-head", "origin", "main");
+  assert.deepEqual(await repo.lastCommit(), { sha: git("rev-parse", "HEAD"), message: message(text), remote: null });
+  assert.equal(await (await openRepo(tempRepo(t).root)).lastCommit(), null);
+});
+
+/** A repository on main that tracks another one, which `upstream` can commit to. */
+function trackingRepo(t) {
+  const upstream = tempRepo(t);
+  upstream.commit("one", { "a.txt": "a\n" });
+  const local = tempRepo(t);
+  local.git("remote", "add", "origin", upstream.root);
+  local.git("fetch", "-q");
+  local.git("reset", "-q", "--hard", "origin/main");
+  local.git("branch", "-q", "--set-upstream-to=origin/main");
+  return { ...local, upstream };
+}
+
+test("fetch brings in remote commits and changes nothing else", async (t) => {
+  const { root, git, write, upstream } = trackingRepo(t);
+  write("a.txt", "edited\n");
+  write("b.txt", "b\n");
+  git("add", "b.txt");
+  const repo = await openRepo(root);
+  const before = await repo.status();
+  assert.deepEqual(await repo.fetch(), { changed: false });
+
+  const sha = upstream.commit("two");
+  assert.deepEqual(await repo.fetch(), { changed: true });
+  assert.equal(git("rev-parse", "origin/main"), sha);
+  const after = await repo.status();
+  assert.equal(after.branch.behind, 1);
+  assert.deepEqual({ ...after, branch: { ...after.branch, behind: 0 } }, before);
+  assert.equal(readFileSync(join(root, "a.txt"), "utf8"), "edited\n");
+});
+
+test("a fetch that cannot reach the remote says why", async (t) => {
+  const { root, git } = trackingRepo(t);
+  git("remote", "set-url", "origin", "/does/not/exist");
+  await assert.rejects((await openRepo(root)).fetch(), { code: "git_failed", message: /does\/not\/exist/ });
+});
+
+test("a commit does not wait for a slow fetch", { timeout: 20_000 }, async (t) => {
+  const { root, git, write, upstream } = trackingRepo(t);
+  const go = join(root, ".git/go");
+  write(".git/slow", `#!/bin/sh\nwhile [ ! -e "${go}" ]; do sleep 0.05; done\nexec git-upload-pack "$@"\n`);
+  chmodSync(join(root, ".git/slow"), 0o755);
+  git("config", "remote.origin.uploadpack", join(root, ".git/slow"));
+  upstream.commit("two");
+  write("b.txt", "b\n");
+  git("add", "b.txt");
+  const repo = await openRepo(root);
+  const fetching = repo.fetch();
+  await commitShown(repo, message("mine"));
+  write(".git/go", "");
+  assert.deepEqual(await fetching, { changed: true });
 });
 
 test("creating a branch validates the name and can start at an older commit", async (t) => {
