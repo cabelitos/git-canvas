@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "initialization": "module",
+  "canvases": [
+    {
+      "id": "git-canvas",
+      "displayName": "Git Canvas",
+      "description": "Shows the repository's commit graph, diffs and uncommitted changes, and lets you point at commits and files the user should look at.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "A folder inside the repository to show. Defaults to the session's working directory."
+          }
+        },
+        "additionalProperties": false
+      },
+      "actions": [
+        {
+          "name": "get_state",
+          "description": "Read the current branch, uncommitted changes, and what the user is looking at in the panel: the selected commit, file and lines, the search and the marks. Use it when the user says \"this commit\" or \"these lines\".",
+          "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+          "name": "select_commit",
+          "description": "Open a commit in the panel, optionally at one of its files. This moves what the user is looking at.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "commit": { "type": "string", "description": "A SHA, branch, tag or other revision." },
+              "path": { "type": "string", "description": "A file changed by that commit, relative to the repository root." }
+            },
+            "required": ["commit"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "show_changes",
+          "description": "Open the uncommitted changes in the panel, optionally at one file. This moves what the user is looking at.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "path": { "type": "string", "description": "A changed file, relative to the repository root." }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "search_commits",
+          "description": "Search commit messages, authors and SHA prefixes. The matches are returned and stand out in the graph. An empty query clears the search.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "query": { "type": "string", "description": "Plain text, not a regular expression. Upper and lower case are treated the same." }
+            },
+            "required": ["query"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "mark_commits",
+          "description": "Highlight commits in the graph to show the user which ones you mean, for example the commits behind a bug. Replaces earlier marks.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string", "description": "What the marked commits have in common, in a few words." },
+              "commits": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "description": "The commits, in the order the user should step through them.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "commit": { "type": "string", "description": "A SHA, branch, tag or other revision." },
+                    "note": { "type": "string", "description": "One sentence on why this commit matters, shown with its details." }
+                  },
+                  "required": ["commit"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["title", "commits"],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "clear_marks",
+          "description": "Remove all highlights from the graph.",
+          "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        }
+      ]
+    }
+  ]
+}
